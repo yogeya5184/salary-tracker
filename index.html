@@ -27,7 +27,7 @@ nav button{flex:1;border:0;border-radius:0;background:none;font-size:12px;paddin
 .wn{color:var(--am);font-size:13px}.er{color:var(--rd);font-size:13px}
 :root.dk .pb,:root.dk .tabs button.on{color:#04332f}
 </style></head><body><main id="app"></main>
-<button class="fab pb" onclick="addExp()" aria-label="Quick add expense">+</button>
+<button class="fab pb" onclick="quickAdd()" aria-label="Quick add expense">+</button>
 <nav id="nav"></nav>
 <script>
 const DEF=['Groceries','Household expenses','Medicines and healthcare','Fuel and transportation','Car maintenance','EMI and loans','Credit card expenses','Mobile recharge and internet','Shopping','Food and restaurants','Entertainment','Insurance','Other expenses'];
@@ -66,7 +66,7 @@ function calc(m){
  const carry=(S.inc.length||S.exp.length)?pi-pe-pd:0,I=sum(inc),E=sum(ex),V=sum(dep);
  const bc={};ex.forEach(e=>bc[e.cat]=(bc[e.cat]||0)+e.amt);
  return{ex,inc,I,E,V,carry,rem:carry+I-E-V,bc}}
-function chrome(){document.documentElement.classList.toggle('dk',S.dark??matchMedia('(prefers-color-scheme:dark)').matches);
+function chrome(){$('.fab').style.display=(tab=='dash'||tab=='tx')?'':'none';document.documentElement.classList.toggle('dk',S.dark??matchMedia('(prefers-color-scheme:dark)').matches);
  $('#nav').innerHTML=TABS.map(([k,l])=>`<button class="${tab==k?'on':''}" onclick="tab='${k}';render()">${l}</button>`).join('')}
 let _lt;function render(){chrome();({dash,tx,bud,sav,set}[tab])();if(_lt!==tab){scrollTo(0,0);_lt=tab}}
 function monthPick(){return`<div class="row" style="margin-bottom:10px"><button onclick="cur=addM(cur,-1);render()">‹</button><input type="month" value="${cur}" style="width:auto" onchange="cur=this.value||cur;render()"><button onclick="cur=addM(cur,1);render()">›</button></div>`}
@@ -156,7 +156,10 @@ function addRec(eid){const e=S.rec.find(x=>x.id==eid)||{};form(eid?'Edit recurri
  v=>{const a=parseFloat(v.amt);if(!v.name||!(a>0)||!dueOk(v.due))return'Fill all fields correctly.';const r={id:eid||id(),name:v.name,amt:a,due:dueOk(v.due),cat:v.cat};eid?S.rec[S.rec.findIndex(x=>x.id==eid)]=r:S.rec.push(r)},eid?()=>S.rec=S.rec.filter(x=>x.id!=eid):null)}
 async function payRec(i){const r=S.rec.find(x=>x.id==i),ref='rec:'+i+':'+cur;if(S.exp.some(x=>x.ref==ref))return;
  S.exp.push({id:id(),amt:r.amt,date:dd(cur,r.due)+'T09:00',cat:r.cat,sub:'',pm:'UPI',note:r.name,ref});await save();render()}
-/* savings */
+function quickAdd(){const o=document.createElement('div');o.className='ov';o.innerHTML=`<div class="sh"><h3>What do you want to add?</h3><button class="pb" style="width:100%;margin-bottom:10px;padding:14px" id="q1">💸 Expense (money spent)</button><button style="width:100%;padding:14px" id="q2">🏦 Savings transfer (moved to a goal)</button><p class="mu">A savings transfer is deducted from your remaining balance but is not counted as an expense.</p><button onclick="this.closest('.ov').remove()">Cancel</button></div>`;document.body.appendChild(o);o.querySelector('#q1').onclick=()=>{o.remove();addExp()};o.querySelector('#q2').onclick=()=>{o.remove();addSavTx()}}
+function addSavTx(){if(!S.goals.length){alert('First create a savings goal in the Savings tab.');tab='sav';render();return}
+ form('Transfer to savings',[{k:'g',l:'Savings goal',t:'select',o:S.goals.map(g=>[g.id,g.name]),v:S.goals[0].id},{k:'amt',l:'Amount (₹)',t:'number'},{k:'date',l:'Date & time',t:'datetime-local',v:nowL()}],v=>{const a=parseFloat(v.amt);if(!(a>0))return'Enter an amount above 0.';if(!v.date)return'Pick a date.';S.goals.find(g=>g.id==v.g).dep.push({id:id(),amt:a,date:v.date})})}
+ /* savings */
 function sav(){const tot=sum(S.goals.map(g=>({amt:sum(g.dep)})));
  $('#app').innerHTML=`<div class="row" style="margin-bottom:10px"><div><div class="mu">Total saved</div><div class="big">${fmt(tot)}</div></div><button class="pb" onclick="addGoal()">+ New goal</button></div>`+(S.goals.map(g=>{const s=sum(g.dep),p=g.target?Math.max(0,Math.min(100,s/g.target*100)):0;return`<div class="card"><div class="row"><b>${esc(g.name)}</b><span class="mu">${p.toFixed(0)}%</span></div><div class="bar"><i style="width:${p}%"></i></div>
  <div class="row mu"><span>Saved ${fmt(s)}</span><span>Target ${fmt(g.target)}</span><span>Left ${fmt(Math.max(0,g.target-s))}</span></div>
