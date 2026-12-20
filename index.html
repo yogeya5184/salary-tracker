@@ -32,13 +32,14 @@ nav button{flex:1;border:0;border-radius:0;background:none;font-size:12px;paddin
 const DEF=['Groceries','Household expenses','Medicines and healthcare','Fuel and transportation','Car maintenance','EMI and loans','Credit card expenses','Mobile recharge and internet','Shopping','Food and restaurants','Entertainment','Insurance','Other expenses'];
 const PM=['Cash','UPI','Credit Card','Debit Card','Net Banking','Other'];
 const TABS=[['dash','Dashboard'],['tx','Transactions'],['bud','Budget'],['sav','Savings'],['set','Settings']];
-let S,cur=new Date().toISOString().slice(0,7),tab='dash',tmode='exp',F={q:'',cat:'',pm:'',from:'',to:''};
+const localMonth = () => {     const d = new Date();     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };  let S,cur=localMonth(),tab='dash',tmode='exp',F={q:'',cat:'',pm:'',from:'',to:''};
 const $=s=>document.querySelector(s),id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const fmt=n=>'₹'+Number(n||0).toLocaleString('en-IN',{maximumFractionDigits:2});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nowL=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16)};
 const C=i=>S.cats.find(c=>c.id===i)||{name:'(deleted)',sub:[]};
-const sum=a=>a.reduce((x,y)=>x+y.amt,0),mk=d=>d.slice(0,7);
+const sum = a => a.reduce((total, item) => total + (Number(item.amt) || 0), 0);
+const mk = d => String(d || '').slice(0, 7);
 const idb=()=>new Promise((r,j)=>{const q=indexedDB.open('salarytracker',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
 async function load(){const d=await idb();return new Promise(r=>{const q=d.transaction('kv').objectStore('kv').get('state');q.onsuccess=()=>r(q.result)})}
 async function save(){const d=await idb();return new Promise(r=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(S,'state');t.oncomplete=r})}
