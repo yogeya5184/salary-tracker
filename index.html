@@ -25,6 +25,7 @@ nav button{flex:1;border:0;border-radius:0;background:none;font-size:12px;paddin
 .sh label{display:block;margin:8px 0 3px;font-size:12px;color:var(--mu)}
 .tabs{display:flex;gap:8px;margin-bottom:10px}.tabs button.on{background:var(--pr);color:#fff}
 .wn{color:var(--am);font-size:13px}.er{color:var(--rd);font-size:13px}
+:root.dk .pb,:root.dk .tabs button.on{color:#04332f}
 </style></head><body><main id="app"></main>
 <button class="fab pb" onclick="addExp()" aria-label="Quick add expense">+</button>
 <nav id="nav"></nav>
@@ -40,12 +41,24 @@ const nowL=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffs
 const C=i=>S.cats.find(c=>c.id===i)||{name:'(deleted)',sub:[]};
 const sum = a => a.reduce((total, item) => total + (Number(item.amt) || 0), 0);
 const mk = d => String(d || '').slice(0, 7);
-const idb=()=>new Promise((r,j)=>{const q=indexedDB.open('salarytracker',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)});
-async function load(){const d=await idb();return new Promise(r=>{const q=d.transaction('kv').objectStore('kv').get('state');q.onsuccess=()=>r(q.result)})}
-async function save(){const d=await idb();return new Promise(r=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(S,'state');t.oncomplete=r})}
-function fresh(){return{inc:[],exp:[],cats:[...DEF.map(n=>({id:id(),name:n,sub:[],budget:0})),{id:id(),name:'Credit card bill payment',sub:[],budget:0,transfer:true}],budget:0,goals:[],emis:[],rec:[],dark:null}}
+let _db;const idb=()=>_db?Promise.resolve(_db):new Promise((r,j)=>{const q=indexedDB.open('salarytracker',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>{_db=q.result;_db.onversionchange=()=>{_db.close();_db=null};_db.onclose=()=>{_db=null};r(_db)};q.onerror=()=>j(q.error)});
+async function load(){const d=await idb();return new Promise((r,j)=>{const q=d.transaction('kv').objectStore('kv').get('state');q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error)})}
+async function save(){try{const d=await idb();await new Promise((r,j)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(S,'state');t.oncomplete=r;t.onerror=t.onabort=()=>j(t.error)})}catch(e){alert('Save failed (storage full or blocked). Please take a Backup (JSON) now.')}}
+function fresh(){return{inc:[],exp:[],cats:[...DEF.map(n=>({id:id(),name:n,sub:[],budget:0,...(n=='EMI and loans'?{key:'emi'}:{})})),{id:id(),name:'Credit card bill payment',key:'cc',sub:[],budget:0,transfer:true}],budget:0,goals:[],emis:[],rec:[],dark:null}}
+const sid=s=>String(s??'').replace(/[^\w-]/g,'');
+function norm(d){const s=Object.assign(fresh(),d||{});
+ ['inc','exp','cats','goals','emis','rec'].forEach(k=>{if(!Array.isArray(s[k]))s[k]=[]});
+ s.goals.forEach(g=>{if(!Array.isArray(g.dep))g.dep=[]});
+ [...s.inc,...s.exp,...s.cats,...s.goals,...s.emis,...s.rec,...s.goals.flatMap(g=>g.dep)].forEach(x=>x.id=sid(x.id));
+ [...s.exp,...s.rec].forEach(x=>x.cat=sid(x.cat));
+ s.exp.forEach(e=>e.amt=+e.amt);
+ const fix=(k,nm,extra)=>{if(!s.cats.some(c=>c.key==k)){const f=s.cats.find(c=>c.name==nm);if(f)f.key=k;else if(extra)s.cats.push(extra)}};
+ fix('emi','EMI and loans');
+ fix('cc','Credit card bill payment',{id:id(),name:'Credit card bill payment',key:'cc',sub:[],budget:0,transfer:true});
+ return s}
 const addM=(m,n)=>{const [y,mo]=m.split('-').map(Number),d=new Date(y,mo-1+n,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
-const mname=m=>new Date(m+'-01').toLocaleString('en-IN',{month:'short',year:'2-digit'});
+const mname=m=>{const [y,mo]=m.split('-').map(Number);return new Date(y,mo-1,1).toLocaleString('en-IN',{month:'short',year:'2-digit'})};
+const dd=(m,d)=>m+'-'+String(Math.min(d,new Date(+m.slice(0,4),+m.slice(5,7),0).getDate())).padStart(2,'0');
 function calc(m){
  const ex=S.exp.filter(e=>mk(e.date)==m&&!C(e.cat).transfer),inc=S.inc.filter(e=>mk(e.date)==m);
  const dep=S.goals.flatMap(g=>g.dep.filter(d=>mk(d.date)==m));
@@ -55,7 +68,7 @@ function calc(m){
  return{ex,inc,I,E,V,carry,rem:carry+I-E-V,bc}}
 function chrome(){document.documentElement.classList.toggle('dk',S.dark??matchMedia('(prefers-color-scheme:dark)').matches);
  $('#nav').innerHTML=TABS.map(([k,l])=>`<button class="${tab==k?'on':''}" onclick="tab='${k}';render()">${l}</button>`).join('')}
-function render(){chrome();({dash,tx,bud,sav,set}[tab])();scrollTo(0,0)}
+let _lt;function render(){chrome();({dash,tx,bud,sav,set}[tab])();if(_lt!==tab){scrollTo(0,0);_lt=tab}}
 function monthPick(){return`<div class="row" style="margin-bottom:10px"><button onclick="cur=addM(cur,-1);render()">‹</button><input type="month" value="${cur}" style="width:auto" onchange="cur=this.value||cur;render()"><button onclick="cur=addM(cur,1);render()">›</button></div>`}
 /* charts */
 const COL=['#0f766e','#2563eb','#d97706','#dc2626','#7c3aed','#db2777','#65a30d','#0891b2','#ea580c','#4f46e5','#059669','#be123c','#64748b'];
@@ -63,13 +76,13 @@ function donut(bc){const t=Object.values(bc).reduce((a,b)=>a+b,0);if(!t)return'<
  Object.entries(bc).sort((a,b)=>b[1]-a[1]).forEach(([k,v],i)=>{const p=v/t*100;s+=`<circle r="15.9" cx="21" cy="21" fill="none" stroke="${COL[i%13]}" stroke-width="7" stroke-dasharray="${p} ${100-p}" stroke-dashoffset="${off}"/>`;off-=p;l+=`<div class="row mu"><span><b style="color:${COL[i%13]}">●</b> ${esc(C(k).name)}</span><span>${fmt(v)} · ${p.toFixed(0)}%</span></div>`});
  return`<svg viewBox="0 0 42 42" width="170" style="display:block;margin:auto">${s}</svg>${l}`}
 function bars(ms){const d=ms.map(m=>calc(m)),mx=Math.max(1,...d.flatMap(x=>[x.I,x.E,x.V]));let s='';
- d.forEach((x,i)=>{[[x.I,'#16a34a'],[x.E,'#dc2626'],[x.V,'#2563eb']].forEach(([v,c],j)=>{const h=v/mx*100;s+=`<rect x="${i*48+8+j*12}" y="${110-h}" width="10" height="${h}" fill="${c}" rx="2"/>`});s+=`<text x="${i*48+26}" y="124" font-size="9" text-anchor="middle" fill="currentColor">${mname(ms[i])}</text>`});
+ d.forEach((x,i)=>{[[x.I,'#16a34a'],[x.E,'#dc2626'],[x.V,'#2563eb']].forEach(([v,c],j)=>{const h=Math.max(0,v)/mx*100;s+=`<rect x="${i*48+8+j*12}" y="${110-h}" width="10" height="${h}" fill="${c}" rx="2"/>`});s+=`<text x="${i*48+26}" y="124" font-size="9" text-anchor="middle" fill="currentColor">${mname(ms[i])}</text>`});
  return`<svg viewBox="0 0 ${ms.length*48+8} 128" width="100%">${s}</svg><div class="mu">🟩 Income &nbsp;🟥 Expenses &nbsp;🟦 Savings</div>`}
 function line(ms){const v=ms.map(m=>calc(m).E),mx=Math.max(1,...v),w=ms.length*48;
  const p=v.map((x,i)=>`${i*48+24},${104-x/mx*90}`).join(' ');
  return`<svg viewBox="0 0 ${w} 124" width="100%"><polyline points="${p}" fill="none" stroke="var(--pr)" stroke-width="2.5"/>${v.map((x,i)=>`<circle cx="${i*48+24}" cy="${104-x/mx*90}" r="3" fill="var(--pr)"/><text x="${i*48+24}" y="120" font-size="9" text-anchor="middle" fill="currentColor">${mname(ms[i])}</text>`).join('')}</svg>`}
 /* dashboard */
-function dash(){const c=calc(cur),p=calc(addM(cur,-1)),now=new Date().toISOString().slice(0,7);
+function dash(){const c=calc(cur),p=calc(addM(cur,-1)),now=localMonth();
  const days=cur==now?new Date().getDate():new Date(+cur.slice(0,4),+cur.slice(5),0).getDate();
  const top=Object.entries(c.bc).sort((a,b)=>b[1]-a[1])[0],ms=[...Array(6)].map((_,i)=>addM(cur,i-5));
  const diff=p.E?((c.E-p.E)/p.E*100):0,yr=cur.slice(0,4),yi=sum(S.inc.filter(e=>e.date.startsWith(yr)));
@@ -89,13 +102,13 @@ function dash(){const c=calc(cur),p=calc(addM(cur,-1)),now=new Date().toISOStrin
  <div class="card"><h3>Yearly report ${yr}</h3>${[...Array(12)].map((_,i)=>{const m=yr+'-'+String(i+1).padStart(2,'0'),x=calc(m);return`<div class="it row mu"><span>${mname(m)}</span><span>In ${fmt(x.I)} · Out ${fmt(x.E)} · Sav ${fmt(x.V)}</span></div>`}).join('')}</div>`}
 /* transactions */
 function tx(){$('#app').innerHTML=`<div class="tabs"><button class="${tmode=='exp'?'on':''}" onclick="tmode='exp';tx()">Expenses</button><button class="${tmode=='inc'?'on':''}" onclick="tmode='inc';tx()">Income</button><button class="pb" onclick="${tmode=='exp'?'addExp()':'addInc()'}">+ Add</button></div>
- ${tmode=='exp'?`<div class="card"><input placeholder="Search description, category…" value="${esc(F.q)}" oninput="F.q=this.value;txl()">
+ ${monthPick()}${tmode=='exp'?`<div class="card"><input placeholder="Search description, category…" value="${esc(F.q)}" oninput="F.q=this.value;txl()">
  <div class="g2" style="margin-top:8px"><select onchange="F.cat=this.value;txl()"><option value="">All categories</option>${S.cats.map(c=>`<option value="${c.id}" ${F.cat==c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select><select onchange="F.pm=this.value;txl()"><option value="">All payment methods</option>${PM.map(p=>`<option ${F.pm==p?'selected':''}>${p}</option>`).join('')}</select>
- <input type="date" value="${F.from}" onchange="F.from=this.value;txl()"><input type="date" value="${F.to}" onchange="F.to=this.value;txl()"></div><div class="mu" style="margin-top:6px">Leave dates empty for the selected month (${mname(cur)}). <a href="#" onclick="F={q:'',cat:'',pm:'',from:'',to:''};tx();return false">Reset</a></div></div>`:monthPick()}
+ <input type="date" value="${F.from}" onchange="F.from=this.value;txl()"><input type="date" value="${F.to}" onchange="F.to=this.value;txl()"></div><div class="mu" style="margin-top:6px">Leave dates empty for the selected month (${mname(cur)}). <a href="#" onclick="F={q:'',cat:'',pm:'',from:'',to:''};tx();return false">Reset</a></div></div>`:''}
  <div class="card" id="txl"></div>`;txl()}
 function txl(){let h='';
  if(tmode=='exp'){const q=F.q.toLowerCase();const L=S.exp.filter(e=>(F.from||F.to?(!F.from||e.date.slice(0,10)>=F.from)&&(!F.to||e.date.slice(0,10)<=F.to):mk(e.date)==cur)&&(!F.cat||e.cat==F.cat)&&(!F.pm||e.pm==F.pm)&&(!q||(e.note+C(e.cat).name+e.sub).toLowerCase().includes(q))).sort((a,b)=>b.date.localeCompare(a.date));
-  h=`<div class="mu">${L.length} entries · Total ${fmt(sum(L.filter(e=>!C(e.cat).transfer)))}</div>`+L.map(e=>`<div class="it row" onclick="addExp('${e.id}')"><div><b>${esc(C(e.cat).name)}${e.sub?' › '+esc(e.sub):''}</b><div class="mu">${e.date.replace('T',' ')} · ${e.pm}${e.note?' · '+esc(e.note):''}${C(e.cat).transfer?' · transfer (not counted)':''}</div></div><b>${fmt(e.amt)}</b></div>`).join('')}
+  h=`<div class="mu">${L.length} entries · Total ${fmt(sum(L.filter(e=>!C(e.cat).transfer)))}</div>`+L.map(e=>`<div class="it row" onclick="addExp('${e.id}')"><div><b>${esc(C(e.cat).name)}${e.sub?' › '+esc(e.sub):''}</b><div class="mu">${e.date.replace('T',' ')} · ${esc(e.pm)}${e.note?' · '+esc(e.note):''}${C(e.cat).transfer?' · transfer (not counted)':''}</div></div><b>${fmt(e.amt)}</b></div>`).join('')}
  else{const L=S.inc.filter(e=>mk(e.date)==cur).sort((a,b)=>b.date.localeCompare(a.date));h=`<div class="mu">Month ${fmt(sum(L))} · Year ${fmt(sum(S.inc.filter(e=>e.date.startsWith(cur.slice(0,4)))))}</div>`+L.map(e=>`<div class="it row" onclick="addInc('${e.id}')"><div><b>${esc(e.src)}</b><div class="mu">${e.date.replace('T',' ')}</div></div><b>${fmt(e.amt)}</b></div>`).join('')}
  $('#txl').innerHTML=h||'<p class="mu">Nothing here.</p>'}
 /* generic form sheet */
@@ -119,7 +132,7 @@ function addExp(eid){const e=S.exp.find(x=>x.id==eid)||{},cs=S.cats;
  eid?()=>S.exp=S.exp.filter(x=>x.id!=eid):null);if(tp)fd()}
 function addInc(eid){const e=S.inc.find(x=>x.id==eid)||{};
  form(eid?'Edit income':'Add income',[{k:'src',l:'Source (Salary, Freelance…)',v:e.src||'Salary'},{k:'amt',l:'Amount (₹)',t:'number',v:e.amt},{k:'date',l:'Date',t:'datetime-local',v:e.date||nowL()}],
- v=>{const a=parseFloat(v.amt);if(!v.src)return'Enter a source.';if(!(a>0))return'Enter an amount greater than 0.';
+ v=>{const a=parseFloat(v.amt);if(!v.src)return'Enter a source.';if(!v.date)return'Pick a date.';if(!(a>0))return'Enter an amount greater than 0.';
   const r={id:eid||id(),src:v.src,amt:a,date:v.date};if(eid)S.inc[S.inc.findIndex(x=>x.id==eid)]=r;else S.inc.push(r)},eid?()=>S.inc=S.inc.filter(x=>x.id!=eid):null)}
 /* budget */
 function bud(){const c=calc(cur),ob=S.budget,pc=ob?c.E/ob*100:0,un=[];
@@ -135,40 +148,40 @@ function bud(){const c=calc(cur),ob=S.budget,pc=ob?c.E/ob*100:0,un=[];
 function setBud(k){const t=k?C(k):S;form('Set budget (₹, 0 = none)',[{k:'b',l:'Monthly amount',t:'number',v:k?t.budget:t.budget}],v=>{const b=parseFloat(v.b||0);if(b<0||isNaN(b))return'Invalid amount.';k?C(k).budget=b:S.budget=b})}
 const dueOk=v=>{const d=parseInt(v);return d>=1&&d<=31?d:0};
 function addEmi(eid){const e=S.emis.find(x=>x.id==eid)||{};form(eid?'Edit EMI':'Add EMI',[{k:'name',l:'Name',v:e.name},{k:'amt',l:'EMI amount (₹)',t:'number',v:e.amt},{k:'due',l:'Due day of month (1-31)',t:'number',v:e.due},{k:'out',l:'Outstanding balance (₹)',t:'number',v:e.out},{k:'left',l:'Months left',t:'number',v:e.left}],
- v=>{const a=parseFloat(v.amt),o=parseFloat(v.out),l=parseInt(v.left);if(!v.name||!(a>0)||!dueOk(v.due)||isNaN(o)||isNaN(l))return'Fill all fields correctly.';
+ v=>{const a=parseFloat(v.amt),o=parseFloat(v.out),l=parseInt(v.left);if(!v.name||!(a>0)||!dueOk(v.due)||!(o>=0)||!(l>=0))return'Fill all fields correctly.';
   const r={id:eid||id(),name:v.name,amt:a,due:dueOk(v.due),out:o,left:l};eid?S.emis[S.emis.findIndex(x=>x.id==eid)]=r:S.emis.push(r)},eid?()=>S.emis=S.emis.filter(x=>x.id!=eid):null)}
-async function payEmi(i){const e=S.emis.find(x=>x.id==i),k=S.cats.find(c=>c.name=='EMI and loans')||S.cats[0],ref='emi:'+i+':'+cur;if(S.exp.some(x=>x.ref==ref))return;
- S.exp.push({id:id(),amt:e.amt,date:(cur==new Date().toISOString().slice(0,7)?nowL():cur+'-'+String(e.due).padStart(2,'0')+'T09:00'),cat:k.id,sub:'',pm:'Net Banking',note:'EMI: '+e.name,ref});e.out=Math.max(0,e.out-e.amt);e.left=Math.max(0,e.left-1);await save();render()}
+async function payEmi(i){const e=S.emis.find(x=>x.id==i),k=S.cats.find(c=>c.key=='emi')||S.cats.find(c=>c.name=='EMI and loans')||S.cats[0],ref='emi:'+i+':'+cur;if(S.exp.some(x=>x.ref==ref))return;
+ S.exp.push({id:id(),amt:e.amt,date:(cur==localMonth()?nowL():dd(cur,e.due)+'T09:00'),cat:k.id,sub:'',pm:'Net Banking',note:'EMI: '+e.name,ref});e.out=Math.max(0,e.out-e.amt);e.left=Math.max(0,e.left-1);await save();render()}
 function addRec(eid){const e=S.rec.find(x=>x.id==eid)||{};form(eid?'Edit recurring':'Add recurring',[{k:'name',l:'Name',v:e.name},{k:'amt',l:'Amount (₹)',t:'number',v:e.amt},{k:'due',l:'Day of month (1-31)',t:'number',v:e.due},{k:'cat',l:'Category',t:'select',o:S.cats.map(c=>[c.id,c.name]),v:e.cat}],
  v=>{const a=parseFloat(v.amt);if(!v.name||!(a>0)||!dueOk(v.due))return'Fill all fields correctly.';const r={id:eid||id(),name:v.name,amt:a,due:dueOk(v.due),cat:v.cat};eid?S.rec[S.rec.findIndex(x=>x.id==eid)]=r:S.rec.push(r)},eid?()=>S.rec=S.rec.filter(x=>x.id!=eid):null)}
 async function payRec(i){const r=S.rec.find(x=>x.id==i),ref='rec:'+i+':'+cur;if(S.exp.some(x=>x.ref==ref))return;
- S.exp.push({id:id(),amt:r.amt,date:cur+'-'+String(r.due).padStart(2,'0')+'T09:00',cat:r.cat,sub:'',pm:'UPI',note:r.name,ref});await save();render()}
+ S.exp.push({id:id(),amt:r.amt,date:dd(cur,r.due)+'T09:00',cat:r.cat,sub:'',pm:'UPI',note:r.name,ref});await save();render()}
 /* savings */
 function sav(){const tot=sum(S.goals.map(g=>({amt:sum(g.dep)})));
- $('#app').innerHTML=`<div class="row" style="margin-bottom:10px"><div><div class="mu">Total saved</div><div class="big">${fmt(tot)}</div></div><button class="pb" onclick="addGoal()">+ New goal</button></div>`+(S.goals.map(g=>{const s=sum(g.dep),p=g.target?Math.min(100,s/g.target*100):0;return`<div class="card"><div class="row"><b>${esc(g.name)}</b><span class="mu">${p.toFixed(0)}%</span></div><div class="bar"><i style="width:${p}%"></i></div>
+ $('#app').innerHTML=`<div class="row" style="margin-bottom:10px"><div><div class="mu">Total saved</div><div class="big">${fmt(tot)}</div></div><button class="pb" onclick="addGoal()">+ New goal</button></div>`+(S.goals.map(g=>{const s=sum(g.dep),p=g.target?Math.max(0,Math.min(100,s/g.target*100)):0;return`<div class="card"><div class="row"><b>${esc(g.name)}</b><span class="mu">${p.toFixed(0)}%</span></div><div class="bar"><i style="width:${p}%"></i></div>
  <div class="row mu"><span>Saved ${fmt(s)}</span><span>Target ${fmt(g.target)}</span><span>Left ${fmt(Math.max(0,g.target-s))}</span></div>
  <div class="row" style="margin-top:8px;justify-content:flex-start"><button class="sm pb" onclick="addDep('${g.id}')">+ Add money</button><button class="sm" onclick="addGoal('${g.id}')">Edit</button><button class="sm" onclick="hist('${g.id}')">History</button></div></div>`}).join('')||'<div class="card mu">Create goals like Emergency fund, New phone, Car. Money added to a goal counts as <b>savings</b> and is deducted from your remaining balance.</div>')}
 function addGoal(gid){const g=S.goals.find(x=>x.id==gid)||{};form(gid?'Edit goal':'New goal',[{k:'name',l:'Goal name',v:g.name},{k:'t',l:'Target amount (₹)',t:'number',v:g.target}],v=>{const t=parseFloat(v.t);if(!v.name||!(t>0))return'Enter a name and a target above 0.';if(gid){g.name=v.name;g.target=t}else S.goals.push({id:id(),name:v.name,target:t,dep:[]})},gid?()=>S.goals=S.goals.filter(x=>x.id!=gid):null)}
-function addDep(gid,did){const g=S.goals.find(x=>x.id==gid),d=g.dep.find(x=>x.id==did)||{};form(did?'Edit deposit':'Add to '+esc(g.name),[{k:'amt',l:'Amount (₹)',t:'number',v:d.amt},{k:'date',l:'Date',t:'datetime-local',v:d.date||nowL()}],v=>{const a=parseFloat(v.amt);if(!(a>0))return'Enter an amount above 0.';did?(d.amt=a,d.date=v.date):g.dep.push({id:id(),amt:a,date:v.date})},did?()=>g.dep=g.dep.filter(x=>x.id!=did):null)}
+function addDep(gid,did){const g=S.goals.find(x=>x.id==gid),d=g.dep.find(x=>x.id==did)||{};form(did?'Edit deposit':'Add to '+esc(g.name),[{k:'amt',l:'Amount (₹) — negative = withdraw',t:'number',v:d.amt},{k:'date',l:'Date',t:'datetime-local',v:d.date||nowL()}],v=>{const a=parseFloat(v.amt);if(!a)return'Enter a non-zero amount (negative = withdraw).';if(!v.date)return'Pick a date.';if(sum(g.dep.filter(x=>x.id!=did))+a<0)return'Cannot withdraw more than saved.';did?(d.amt=a,d.date=v.date):g.dep.push({id:id(),amt:a,date:v.date})},did?()=>g.dep=g.dep.filter(x=>x.id!=did):null)}
 function hist(gid){const g=S.goals.find(x=>x.id==gid),o=document.createElement('div');o.className='ov';o.innerHTML=`<div class="sh"><h3>${esc(g.name)} — deposits</h3>${g.dep.map(d=>`<div class="it row" onclick="this.closest('.ov').remove();addDep('${gid}','${d.id}')"><span class="mu">${d.date.replace('T',' ')}</span><b>${fmt(d.amt)}</b></div>`).join('')||'<p class="mu">None yet.</p>'}<button style="margin-top:10px" onclick="this.closest('.ov').remove()">Close</button></div>`;document.body.appendChild(o)}
 /* settings */
 function set(){$('#app').innerHTML=`<div class="card"><h3>Appearance</h3><button onclick="S.dark=!document.documentElement.classList.contains('dk');save();render()">Toggle light / dark</button></div>
  <div class="card"><h3>Subcategory entry</h3><p class="mu">Typable: write any subcategory while adding an expense (earlier ones appear as suggestions). Selectable: pick only from fixed lists (add them under Categories → Edit).</p><button onclick="S.subMode=S.subMode=='sel'?'type':'sel';save();render()">Now: ${S.subMode=='sel'?'Selectable':'Typable'} — tap to switch</button></div>
- <div class="card"><div class="row"><h3>Categories</h3><button class="sm" onclick="catEdit()">+ Add</button></div>${S.cats.map(c=>`<div class="it row"><span>${esc(c.name)}${c.sub.length?'<div class="mu">'+c.sub.map(esc).join(', ')+'</div>':''}</span><button class="sm" onclick="catEdit('${c.id}')">Edit</button></div>`).join('')}</div>
+ <div class="card"><div class="row"><h3>Manage Categories</h3><button class="sm pb" onclick="catEdit()">+ Add Category</button></div><p class="mu">Add, edit or delete your own expense categories. Choose whether each category is counted in Dashboard expenses.</p>${S.cats.map(c=>`<div class="it row"><span><b>${esc(c.name)}</b><div class="mu">${c.transfer?'Non-countable':'Countable'}${(c.sub||[]).length?' · '+c.sub.map(esc).join(', '):''}</div></span><button class="sm" onclick="catEdit('${c.id}')">Edit</button></div>`).join('')}</div>
  <div class="card"><h3>Backup & export</h3><p class="mu">All data stays on this device. Nothing is uploaded unless you share a file yourself.</p><div class="row" style="flex-wrap:wrap;justify-content:flex-start"><button class="pb" onclick="backup()">Backup (JSON)</button><button onclick="$('#rf').click()">Restore (JSON)</button><button onclick="csv()">Export CSV (Excel)</button></div><input id="rf" type="file" accept=".json,application/json" hidden onchange="restore(this.files[0])">
  <p class="mu">Google Drive backup is not included, to keep the app fully offline and private. Save the JSON file to Drive yourself using the share sheet.</p></div>
  <div class="card"><h3>Danger zone</h3><button class="dg" onclick="if(confirm('Erase ALL data? This cannot be undone.')&&confirm('Really erase everything?')){S=fresh();save().then(render)}">Erase all data</button></div>`}
-function catEdit(cid){const c=S.cats.find(x=>x.id==cid)||{};form(cid?'Edit category':'New category',[{k:'n',l:'Category name',v:c.name},{k:'s',l:'Subcategories (comma separated)',v:(c.sub||[]).join(', ')}],
- v=>{if(!v.n)return'Enter a name.';if(S.cats.some(x=>x.id!=cid&&x.name.toLowerCase()==v.n.toLowerCase()))return'Name already exists.';const s=v.s.split(',').map(x=>x.trim()).filter(Boolean);if(cid){c.name=v.n;c.sub=s}else S.cats.push({id:id(),name:v.n,sub:s,budget:0})},
- cid?()=>{if(S.exp.some(e=>e.cat==cid)&&!confirm('Expenses use this category; they will show as “(deleted)”. Continue?'))return;S.cats=S.cats.filter(x=>x.id!=cid)}:null)}
+function catEdit(cid){const c=S.cats.find(x=>x.id==cid)||{};form(cid?'Edit category':'Add category',[{k:'n',l:'Category name',v:c.name},{k:'s',l:'Subcategories (comma separated)',v:(c.sub||[]).join(', ')},{k:'count',l:'Expense counting',t:'select',o:[['yes','Countable — include in expenses'],['no','Non-countable — exclude from expenses']],v:c.transfer?'no':'yes'}],
+ v=>{if(!v.n)return'Enter a name.';if(S.cats.some(x=>x.id!=cid&&x.name.toLowerCase()==v.n.toLowerCase()))return'Name already exists.';const s=v.s.split(',').map(x=>x.trim()).filter(Boolean);if(cid){c.name=v.n;c.sub=s;c.transfer=v.count=='no'}else S.cats.push({id:id(),name:v.n,sub:s,budget:0,transfer:v.count=='no'})},
+ cid?()=>{if(S.exp.some(e=>e.cat==cid)&&!confirm('Expenses use this category; deleting it will make those entries show as “(deleted)”. Continue?'))return;S.cats=S.cats.filter(x=>x.id!=cid)}:null)}
 function dl(b,n){const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),999)}
 const backup=()=>dl(new Blob([JSON.stringify(S)],{type:'application/json'}),'salary-tracker-backup-'+new Date().toISOString().slice(0,10)+'.json');
-function restore(f){if(!f)return;f.text().then(async t=>{try{const d=JSON.parse(t);if(!Array.isArray(d.exp)||!Array.isArray(d.inc)||!Array.isArray(d.cats))throw 0;if(!confirm('Replace current data with this backup?'))return;S=d;await save();render()}catch(e){alert('Not a valid backup file.')}})}
-function csv(){const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';let r=[['Type','Date','Amount','Category','Subcategory','Payment/Source','Note']];
- S.inc.forEach(e=>r.push(['Income',e.date,e.amt,'','',e.src,'']));S.exp.forEach(e=>r.push(['Expense',e.date,e.amt,C(e.cat).name,e.sub,e.pm,e.note]));
- S.goals.forEach(g=>g.dep.forEach(d=>r.push(['Savings',d.date,d.amt,g.name,'','','']))); r.sort((a,b)=>a[0]=='Type'?-1:b[0]=='Type'?1:a[1].localeCompare(b[1]));
+function restore(f){if(!f)return;f.text().then(async t=>{try{const d=JSON.parse(t);if(!Array.isArray(d.exp)||!Array.isArray(d.inc)||!Array.isArray(d.cats))throw 0;if(!confirm('Replace current data with this backup?'))return;S=norm(d);await save();render()}catch(e){alert('Not a valid backup file.')}})}
+function csv(){const q=v=>{let s=String(v??'');if(/^[=+\-@\t\r]/.test(s)&&isNaN(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'},dt=x=>String(x||'').replace('T',' ');let r=[['Type','Date','Amount','Category','Subcategory','Payment/Source','Note']];
+ S.inc.forEach(e=>r.push(['Income',dt(e.date),e.amt,'','',e.src,'']));S.exp.forEach(e=>r.push(['Expense',dt(e.date),e.amt,C(e.cat).name,e.sub,e.pm,e.note]));
+ S.goals.forEach(g=>g.dep.forEach(d=>r.push(['Savings',dt(d.date),d.amt,g.name,'','','']))); r.sort((a,b)=>a[0]=='Type'?-1:b[0]=='Type'?1:a[1].localeCompare(b[1]));
  dl(new Blob(['\ufeff'+r.map(x=>x.map(q).join(',')).join('\r\n')],{type:'text/csv'}),'salary-tracker.csv')}
-(async()=>{S=await load()||fresh();S.exp.forEach(e=>e.amt=+e.amt);if(!S.cats.some(c=>c.transfer))S.cats.push({id:id(),name:'Credit card bill payment',sub:[],budget:0,transfer:true});render();
+(async()=>{let d=null;try{d=await load()}catch(e){alert('Could not read saved data from this browser.')}S=norm(d);render();
  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
  if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')})();
 </script></body></html>
